@@ -202,9 +202,68 @@
     const particleSystem = new THREE.Points(particleGeo, particleMat);
     scene.add(particleSystem);
 
-    // Raycasting for interactive clicking
+    // Drei-style Soft Ground Contact Shadow Disc
+    function createContactShadowMesh(radius = 1.65) {
+      const shadowCanvas = document.createElement('canvas');
+      shadowCanvas.width = 128;
+      shadowCanvas.height = 128;
+      const ctx = shadowCanvas.getContext('2d');
+      const grad = ctx.createRadialGradient(64, 64, 8, 64, 64, 64);
+      grad.addColorStop(0, 'rgba(0, 0, 0, 0.42)');
+      grad.addColorStop(0.6, 'rgba(0, 0, 0, 0.14)');
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 128, 128);
+      const tex = new THREE.CanvasTexture(shadowCanvas);
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(radius * 2, radius * 2),
+        new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.y = -0.82;
+      return mesh;
+    }
+    rootBin.add(createContactShadowMesh(1.45));
+    rootTruck.add(createContactShadowMesh(2.2));
+    rootDepot.add(createContactShadowMesh(1.6));
+
+    // Drei <Html>-style 3D-Projected Floating Hover Tooltip
+    const hoverTooltip = document.createElement('div');
+    hoverTooltip.id = 'hero3DHoverTooltip';
+    hoverTooltip.className = 'hero-3d-html-tooltip';
+    hoverTooltip.style.display = 'none';
+    container.appendChild(hoverTooltip);
+
+    // R3F-style Raycasting for Hover & Interactive Clicking
     const raycaster = new THREE.Raycaster();
     const mouse = new THREE.Vector2();
+    let hoveredMarker = null;
+    let isPointerInside = false;
+
+    // Smooth Camera Fly-To Target State (Drei CameraControls feel)
+    const camGoal = {
+      active: false,
+      pos: new THREE.Vector3(0, 1.8, 5.5),
+      target: new THREE.Vector3(0, 0, 0)
+    };
+
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      isPointerInside = true;
+    });
+
+    renderer.domElement.addEventListener('pointerleave', () => {
+      isPointerInside = false;
+      hoveredMarker = null;
+      hoverTooltip.style.display = 'none';
+      renderer.domElement.style.cursor = 'grab';
+    });
+
+    renderer.domElement.addEventListener('pointerdown', () => {
+      camGoal.active = false; // Yield immediately to user drag
+    });
 
     renderer.domElement.addEventListener('click', (e) => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -238,28 +297,74 @@
     });
     resizeObserver.observe(container);
 
-    // Animation Loop
+    // Animation Loop (R3F useFrame + Drei Float & Sparkles)
     let clock = new THREE.Clock();
     let currentMode = 'globe';
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const projVec = new THREE.Vector3();
 
     function animate() {
       requestAnimationFrame(animate);
-      const delta = clock.getDelta();
+      const delta = Math.min(clock.getDelta(), 0.05);
       const elapsed = clock.getElapsedTime();
+
+      // Smooth Camera Fly-To Interpolation
+      if (camGoal.active && controls) {
+        const alpha = reducedMotion ? 1 : 1 - Math.exp(-6 * delta);
+        camera.position.lerp(camGoal.pos, alpha);
+        controls.target.lerp(camGoal.target, alpha);
+        if (camera.position.distanceTo(camGoal.pos) < 0.03) {
+          camGoal.active = false;
+        }
+      }
 
       if (controls) controls.update();
 
-      // Globe specific animations
+      // Globe specific animations + R3F pointer hover scale & <Html> label projection
       if (rootGlobe.visible) {
-        globeComponents.ring.rotation.z += 0.005;
-        globeComponents.ring2.rotation.x += 0.004;
+        if (!reducedMotion) {
+          globeComponents.ring.rotation.z += 0.005;
+          globeComponents.ring2.rotation.x += 0.004;
+          rootGlobe.position.y = Math.sin(elapsed * 1.4) * 0.04; // Drei Float
+        }
         globeComponents.orbitArcPulse(elapsed);
         globeComponents.satelliteOrbit(elapsed);
+
+        if (isPointerInside) {
+          raycaster.setFromCamera(mouse, camera);
+          const hits = raycaster.intersectObjects(globeComponents.clickableMarkers, true);
+          hoveredMarker = hits.length > 0 ? hits[0].object : null;
+        }
+
+        globeComponents.clickableMarkers.forEach(m => {
+          const isHover = m === hoveredMarker;
+          const targetScale = isHover ? 1.65 : 1.0;
+          m.scale.x = THREE.MathUtils.lerp(m.scale.x, targetScale, 0.16);
+          m.scale.y = THREE.MathUtils.lerp(m.scale.y, targetScale, 0.16);
+          m.scale.z = THREE.MathUtils.lerp(m.scale.z, targetScale, 0.16);
+        });
+
+        if (hoveredMarker && hoveredMarker.userData && hoveredMarker.userData.name) {
+          renderer.domElement.style.cursor = 'pointer';
+          hoveredMarker.getWorldPosition(projVec);
+          projVec.project(camera);
+          const x = (projVec.x * 0.5 + 0.5) * (container.clientWidth || 460);
+          const y = (-projVec.y * 0.5 + 0.5) * (container.clientHeight || 230);
+          hoverTooltip.textContent = `${hoveredMarker.userData.name} • ${hoveredMarker.userData.status}`;
+          hoverTooltip.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y - 18)}px, 0) translate(-50%, -100%)`;
+          hoverTooltip.style.display = 'block';
+        } else {
+          if (isPointerInside) renderer.domElement.style.cursor = 'grab';
+          hoverTooltip.style.display = 'none';
+        }
+      } else {
+        hoverTooltip.style.display = 'none';
       }
 
-      // Bin specific animations
+      // Bin specific animations + Drei Float
       if (rootBin.visible) {
         binComponents.update(delta, elapsed);
+        if (!reducedMotion) rootBin.position.y = Math.sin(elapsed * 1.6) * 0.035;
       }
 
       // Truck specific animations
@@ -267,8 +372,16 @@
         truckComponents.update(delta, elapsed);
       }
 
-      // Ambient particle slow float
-      particleSystem.rotation.y = elapsed * 0.03;
+      // Depot gear gentle float
+      if (rootDepot.visible && !reducedMotion) {
+        rootDepot.position.y = Math.sin(elapsed * 1.5) * 0.03;
+      }
+
+      // Ambient particle slow float (Drei Sparkles)
+      if (!reducedMotion) {
+        particleSystem.rotation.y = elapsed * 0.035;
+        particleMat.opacity = 0.5 + Math.sin(elapsed * 2.0) * 0.18;
+      }
 
       renderer.render(scene, camera);
     }
@@ -293,23 +406,25 @@
         rootDepot.visible = (mode === 'depot');
 
         if (mode === 'globe') {
-          camera.position.set(0, 1.8, 5.5);
-          if (controls) {
-            controls.target.set(0, 0, 0);
-            controls.autoRotate = true;
-          }
+          camGoal.pos.set(0, 1.8, 5.5);
+          camGoal.target.set(0, 0, 0);
+          camGoal.active = true;
+          if (controls) controls.autoRotate = true;
         } else if (mode === 'bin') {
-          camera.position.set(0, 1.2, 4.2);
-          if (controls) {
-            controls.target.set(0, 0.4, 0);
-            controls.autoRotate = false;
-          }
+          camGoal.pos.set(0, 1.2, 4.2);
+          camGoal.target.set(0, 0.4, 0);
+          camGoal.active = true;
+          if (controls) controls.autoRotate = false;
         } else if (mode === 'truck') {
-          camera.position.set(3.5, 1.8, 4.2);
-          if (controls) {
-            controls.target.set(0, 0.3, 0);
-            controls.autoRotate = false;
-          }
+          camGoal.pos.set(3.5, 1.8, 4.2);
+          camGoal.target.set(0, 0.3, 0);
+          camGoal.active = true;
+          if (controls) controls.autoRotate = false;
+        } else if (mode === 'depot') {
+          camGoal.pos.set(0, 1.4, 4.4);
+          camGoal.target.set(0, 0.25, 0);
+          camGoal.active = true;
+          if (controls) controls.autoRotate = true;
         }
       },
       updateTheme() {
