@@ -2600,9 +2600,64 @@ function initAuth() {
       submitBtn.innerHTML = `<span class="btn-spinner"></span> Authenticating...`;
     }
 
-    // 1. Check local seed accounts first (for instant offline testing)
+    // 0. Try Authelia + otplib Server Authentication (Password, Lockout Regulation & 2FA)
     const users = getUsers();
-    const found = users.find(u => u.email.toLowerCase() === email.toLowerCase() && u.pass === pass);
+    const localSeedMatch = users.find(u => u.email.toLowerCase() === email.toLowerCase() && u.pass === pass);
+    try {
+      const apiLoginResp = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password: pass })
+      });
+      if (apiLoginResp.ok) {
+        const apiLoginData = await apiLoginResp.json();
+        if (apiLoginData.requiresMfa && apiLoginData.challengeId) {
+          if (submitBtn) {
+            submitBtn.classList.remove('btn-loading');
+            submitBtn.innerHTML = `Sign In`;
+          }
+          if (typeof window.openMfaLoginChallengeModal === 'function') {
+            window.openMfaLoginChallengeModal({
+              challengeId: apiLoginData.challengeId,
+              email,
+              methods: apiLoginData.methods || ['totp', 'recovery'],
+              fallbackUser: localSeedMatch || apiLoginData.user
+            });
+            return;
+          }
+        }
+        if (apiLoginData.authenticated && apiLoginData.user) {
+          const mergedUser = localSeedMatch ? { ...localSeedMatch, ...apiLoginData.user } : apiLoginData.user;
+          if (submitBtn) submitBtn.innerHTML = `✓ Access Authorized`;
+          setTimeout(() => {
+            if (submitBtn) {
+              submitBtn.classList.remove('btn-loading');
+              submitBtn.innerHTML = `Sign In`;
+            }
+            setCurrentUser(mergedUser);
+          }, 180);
+          return;
+        }
+      } else if (apiLoginResp.status === 423 || apiLoginResp.status === 401) {
+        const errData = await apiLoginResp.json().catch(() => ({}));
+        // Only abort immediately on 423 lockout or when user exists on server
+        if (apiLoginResp.status === 423 || (!localSeedMatch && errData.error)) {
+          if (submitBtn) {
+            submitBtn.classList.remove('btn-loading');
+            submitBtn.innerHTML = `Sign In`;
+          }
+          triggerFieldValidationError(emailInput);
+          triggerFieldValidationError(passInput);
+          alert(errData.error || 'Authentication blocked.');
+          return;
+        }
+      }
+    } catch (apiAuthErr) {
+      // Offline / static fallback continues below
+    }
+
+    // 1. Check local seed accounts (for offline / static testing)
+    const found = localSeedMatch;
 
     if (found) {
       setTimeout(() => {
@@ -2792,6 +2847,18 @@ function initAuth() {
       users.push(newUser);
       saveUsers(users);
 
+      // Sync hashed registration & signed HttpOnly session cookie to Node.js auth server
+      fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: newUser.name,
+          email: newUser.email,
+          password: pass,
+          role: newUser.role
+        })
+      }).catch(() => {});
+
       addAuditLog(newUser.name, 'ACCOUNT_CREATED', `Registered new ${role.toUpperCase()} account: ${email}`);
 
       if (submitBtn) {
@@ -2808,6 +2875,7 @@ function initAuth() {
   });
 
   async function handleLogout() {
+    fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     const client = typeof window.initSupabaseClient === 'function' ? window.initSupabaseClient() : null;
     if (client && client.auth) {
       try {
@@ -2837,7 +2905,14 @@ function setCurrentUser(user) {
   currentUser = user;
   localStorage.setItem('swm_current_user', JSON.stringify(user));
   checkSession();
+  const mfaBtn = document.getElementById('navSecurityMfaBtn');
+  if (mfaBtn && user) {
+    mfaBtn.innerHTML = user.mfaEnabled ? '🛡️ 2FA On' : '🔐 2FA';
+    mfaBtn.style.borderColor = user.mfaEnabled ? 'var(--civic-spruce-green)' : '';
+    mfaBtn.style.color = user.mfaEnabled ? 'var(--civic-spruce-green)' : '';
+  }
 }
+window.completeAuthenticatedLogin = setCurrentUser;
 
 function checkSession() {
   const urlParams = new URLSearchParams(window.location.search);
@@ -8173,7 +8248,8 @@ window.switchAdminTab = function (tabName) {
     { id: 'adminPanelHospital', tab: 'adminTabHospital', name: 'hospital' },
     { id: 'adminPanelWorkers', tab: 'adminTabWorkers', name: 'workers' },
     { id: 'adminPanelRedemptions', tab: 'adminTabRedemptions', name: 'redemptions' },
-    { id: 'adminPanelLogs', tab: 'adminTabLogs', name: 'logs' }
+    { id: 'adminPanelLogs', tab: 'adminTabLogs', name: 'logs' },
+    { id: 'adminPanelSecurity', tab: 'adminTabSecurity', name: 'security' }
   ];
 
   panels.forEach(p => {
@@ -8201,6 +8277,7 @@ window.switchAdminTab = function (tabName) {
   }
   if (tabName === 'redemptions') renderAdminRedemptionsQueue();
   if (tabName === 'logs') renderAdminLogsTable();
+  if (tabName === 'security' && typeof window.renderAdminSecurityPanel === 'function') window.renderAdminSecurityPanel();
 };
 
 window.reassignWorker = async function (reportId, workerId) {

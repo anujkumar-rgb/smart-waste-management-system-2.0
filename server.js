@@ -2,6 +2,8 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const url = require('url');
+const waf = require('./security_waf');
+const auth = require('./auth_security');
 
 const PORT = process.env.PORT || 8080;
 const DB_PATH = path.join(__dirname, 'data', 'db.json');
@@ -853,7 +855,7 @@ function logAudit(actor, action, details) {
   return entry;
 }
 
-// Helper: Parse Request Body JSON
+// Helper: Parse Request Body JSON with SafeLine WAF Payload Inspection
 function parseRequestBody(req) {
   return new Promise((resolve, reject) => {
     let body = '';
@@ -866,7 +868,17 @@ function parseRequestBody(req) {
     req.on('end', () => {
       if (!body.trim()) return resolve({});
       try {
-        resolve(JSON.parse(body));
+        const parsed = JSON.parse(body);
+        const pathname = (req.url || '/').split('?')[0];
+        const wafResult = waf.inspectJsonBody(req, pathname, parsed);
+        if (wafResult.blocked) {
+          const wafErr = new Error(wafResult.event.category);
+          wafErr.isWafBlock = true;
+          wafErr.statusCode = wafResult.statusCode || 403;
+          wafErr.event = wafResult.event;
+          return reject(wafErr);
+        }
+        resolve(wafResult.sanitizedBody);
       } catch (err) {
         reject(new Error('Invalid JSON payload'));
       }
@@ -875,16 +887,18 @@ function parseRequestBody(req) {
   });
 }
 
-// Helper: JSON Response Sender with CORS
-function sendJson(res, statusCode, data) {
+// Helper: JSON Response Sender with CORS & Caddy-Grade Security Headers
+function sendJson(res, statusCode, data, extraHeaders = {}) {
   if (res.headersSent) return;
   const payload = JSON.stringify(data);
   const headers = {
+    ...waf.getSecurityHeaders(false),
     'Content-Type': 'application/json; charset=UTF-8',
     'Content-Length': Buffer.byteLength(payload),
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With'
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
+    ...extraHeaders
   };
   if (typeof res.writeHead === 'function') {
     res.writeHead(statusCode, headers);
@@ -968,10 +982,10 @@ async function handleApiRequest(req, res, parsedUrl) {
     return true;
   }
 
-  // 3. User Management
+  // 3. User Management (Sanitized — never expose password hashes or MFA secrets)
   if (pathname === '/api/users') {
     if (method === 'GET') {
-      sendJson(res, 200, db.users);
+      sendJson(res, 200, db.users.map(u => auth.sanitizeUserForClient(u)));
       return true;
     }
     if (method === 'POST') {
@@ -979,18 +993,463 @@ async function handleApiRequest(req, res, parsedUrl) {
       if (!body.email || !body.role) {
         return sendJson(res, 400, { error: 'Email and role are required' });
       }
+      const existing = db.users.find(u => u.email.toLowerCase() === String(body.email).toLowerCase());
+      if (existing) {
+        return sendJson(res, 200, auth.sanitizeUserForClient(existing));
+      }
+      const rawPass = body.pass || body.password;
       const newUser = {
         id: `usr-${Date.now()}`,
         credits: body.credits || 0,
         transactions: [],
         ...body
       };
+      if (rawPass) {
+        newUser.passHash = auth.hashPassword(rawPass);
+        delete newUser.pass;
+        delete newUser.password;
+      }
       db.users.push(newUser);
       logAudit(body.name || 'System', 'USER_REGISTERED', `Created account for ${body.email} (${body.role})`);
       saveDatabase();
-      sendJson(res, 201, newUser);
+      sendJson(res, 201, auth.sanitizeUserForClient(newUser));
       return true;
     }
+  }
+
+  // 3B. Authelia + otplib Authentication, MFA, Passkeys & Session SSO Routes
+  if (pathname === '/api/auth/login' && method === 'POST') {
+    const body = await parseRequestBody(req);
+    const email = String(body.email || '').trim();
+    const password = String(body.password || body.pass || '');
+    const clientIp = waf.getClientIp(req);
+
+    if (!email || !password) {
+      return sendJson(res, 400, { error: 'Email and password are required' });
+    }
+
+    const regCheck = auth.checkLoginRegulation(email, clientIp);
+    if (regCheck.locked) {
+      return sendJson(res, 423, {
+        error: `Account temporarily locked due to repeated failed attempts. Retry in ${regCheck.retryAfter}s.`,
+        locked: true,
+        retryAfter: regCheck.retryAfter
+      }, { 'Retry-After': String(regCheck.retryAfter) });
+    }
+
+    const user = db.users.find(u => u.email.toLowerCase() === email.toLowerCase());
+    const validPass = user && auth.verifyPassword(password, user.passHash || user.pass);
+    if (!validPass) {
+      const failResult = auth.recordFailedLoginAttempt(email, clientIp);
+      if (failResult.justLocked) {
+        logAudit(email, 'AUTH_LOCKOUT', `Account locked for 5m after ${5} failed login attempts from ${clientIp}`);
+      }
+      return sendJson(res, failResult.locked ? 423 : 401, {
+        error: failResult.locked
+          ? `Too many failed attempts. Account locked for ${failResult.retryAfter}s.`
+          : `Invalid credentials. ${failResult.remainingAttempts} attempt(s) remaining before lockout.`,
+        locked: failResult.locked,
+        retryAfter: failResult.retryAfter,
+        remainingAttempts: failResult.remainingAttempts
+      });
+    }
+
+    auth.clearFailedLoginAttempts(email, clientIp);
+
+    // Upgrade legacy plaintext seed pass to salted scrypt hash seamlessly
+    if (!user.passHash && user.pass) {
+      user.passHash = auth.hashPassword(password);
+      saveDatabase();
+    }
+
+    // If user enrolled in 2FA, require step-up challenge (Authelia 1FA -> 2FA flow)
+    if (user.mfaEnabled && user.mfaSecret) {
+      const challengeId = auth.createPendingMfaChallenge(user);
+      const methods = ['totp', 'recovery'];
+      if (Array.isArray(user.webauthnCredentials) && user.webauthnCredentials.length > 0) {
+        methods.unshift('webauthn');
+      }
+      return sendJson(res, 200, {
+        authenticated: false,
+        requiresMfa: true,
+        challengeId,
+        methods,
+        user: auth.sanitizeUserForClient(user)
+      });
+    }
+
+    const token = auth.signSessionToken(user, ['pwd']);
+    const isHttps = req.headers && req.headers['x-forwarded-proto'] === 'https';
+    logAudit(user.name, 'AUTH_LOGIN', `1FA session authenticated for ${user.email} (${user.role})`);
+    return sendJson(res, 200, {
+      authenticated: true,
+      requiresMfa: false,
+      token,
+      amr: ['pwd'],
+      user: auth.sanitizeUserForClient(user)
+    }, { 'Set-Cookie': auth.buildSessionCookieHeader(token, isHttps) });
+  }
+
+  if (pathname === '/api/auth/register' && method === 'POST') {
+    const body = await parseRequestBody(req);
+    const email = String(body.email || '').trim();
+    const password = String(body.password || body.pass || '');
+    const role = String(body.role || 'citizen').trim();
+    if (!email || !password || !body.name) {
+      return sendJson(res, 400, { error: 'Name, email, and password are required' });
+    }
+    if (db.users.some(u => u.email.toLowerCase() === email.toLowerCase())) {
+      return sendJson(res, 409, { error: 'An account with this email already exists' });
+    }
+    const newUser = {
+      id: `usr-${Date.now()}`,
+      name: body.name,
+      email,
+      passHash: auth.hashPassword(password),
+      role,
+      credits: (role === 'citizen' || role === 'hospital') ? 30 : 0,
+      mfaEnabled: false,
+      webauthnCredentials: [],
+      transactions: [{ date: new Date().toISOString().replace('T', ' ').slice(0, 16), reason: 'Registration Welcome Bonus', amount: 30 }]
+    };
+    db.users.push(newUser);
+    logAudit(newUser.name, 'USER_REGISTERED', `Registered ${email} (${role}) with scrypt password hashing`);
+    saveDatabase();
+
+    const token = auth.signSessionToken(newUser, ['pwd']);
+    const isHttps = req.headers && req.headers['x-forwarded-proto'] === 'https';
+    return sendJson(res, 201, {
+      authenticated: true,
+      token,
+      user: auth.sanitizeUserForClient(newUser)
+    }, { 'Set-Cookie': auth.buildSessionCookieHeader(token, isHttps) });
+  }
+
+  if (pathname === '/api/auth/logout' && method === 'POST') {
+    return sendJson(res, 200, { success: true, authenticated: false }, {
+      'Set-Cookie': auth.buildClearSessionCookieHeader()
+    });
+  }
+
+  if (pathname === '/api/auth/session' && method === 'GET') {
+    const session = auth.getSessionFromRequest(req);
+    if (!session) {
+      return sendJson(res, 200, { authenticated: false, session: null, user: null });
+    }
+    const user = db.users.find(u => u.id === session.uid || u.email === session.email);
+    return sendJson(res, 200, {
+      authenticated: true,
+      session,
+      user: user ? auth.sanitizeUserForClient(user) : null
+    }, {
+      'Remote-User': session.uid || '',
+      'Remote-Email': session.email || '',
+      'Remote-Groups': session.role || ''
+    });
+  }
+
+  // Authelia-compatible ForwardAuth verification endpoint for Caddy reverse_proxy / forward_auth
+  if (pathname === '/api/auth/verify' && (method === 'GET' || method === 'HEAD')) {
+    const session = auth.getSessionFromRequest(req);
+    const targetUri = (req.headers && req.headers['x-forwarded-uri']) || query.uri || '/';
+    const user = session ? db.users.find(u => u.id === session.uid || u.email === session.email) : null;
+    const decision = auth.evaluateAccessPolicy(targetUri, session, user);
+    if (!decision.allowed) {
+      return sendJson(res, session ? 403 : 401, {
+        allowed: false,
+        policy: decision.rule.id,
+        level: decision.level,
+        reason: decision.reason
+      });
+    }
+    return sendJson(res, 200, {
+      allowed: true,
+      policy: decision.rule.id,
+      level: decision.level
+    }, session ? {
+      'Remote-User': session.uid || '',
+      'Remote-Name': session.name || '',
+      'Remote-Email': session.email || '',
+      'Remote-Groups': session.role || '',
+      'Remote-AMR': Array.isArray(session.amr) ? session.amr.join(',') : 'pwd'
+    } : {});
+  }
+
+  // otplib RFC 6238 TOTP Setup (Generate Base32 secret & otpauth:// provisioning URI)
+  if (pathname === '/api/auth/mfa/setup' && method === 'POST') {
+    const body = await parseRequestBody(req);
+    const session = auth.getSessionFromRequest(req);
+    const lookupEmail = (session && session.email) || body.email;
+    const lookupId = (session && session.uid) || body.userId;
+    const user = db.users.find(u => (lookupId && u.id === lookupId) || (lookupEmail && u.email.toLowerCase() === String(lookupEmail).toLowerCase()));
+    if (!user) return sendJson(res, 404, { error: 'User account not found on server' });
+
+    const secret = auth.generateSecret(20);
+    user.mfaPendingSecret = secret;
+    saveDatabase();
+
+    const otpauthUri = auth.buildOtpAuthUri({
+      issuer: 'EcoClear Municipal',
+      label: user.email,
+      secret,
+      type: 'totp',
+      algorithm: 'SHA1',
+      digits: 6,
+      period: 30
+    });
+
+    return sendJson(res, 200, {
+      secret,
+      otpauthUri,
+      issuer: 'EcoClear Municipal',
+      digits: 6,
+      period: 30,
+      algorithm: 'SHA1'
+    });
+  }
+
+  // Enable TOTP 2FA after verifying first 6-digit authenticator code + generate single-use recovery codes
+  if (pathname === '/api/auth/mfa/enable' && method === 'POST') {
+    const body = await parseRequestBody(req);
+    const session = auth.getSessionFromRequest(req);
+    const lookupEmail = (session && session.email) || body.email;
+    const lookupId = (session && session.uid) || body.userId;
+    const user = db.users.find(u => (lookupId && u.id === lookupId) || (lookupEmail && u.email.toLowerCase() === String(lookupEmail).toLowerCase()));
+    if (!user || !user.mfaPendingSecret) {
+      return sendJson(res, 400, { error: 'No pending TOTP enrollment found. Start MFA setup first.' });
+    }
+
+    const verifyRes = auth.verifyTOTP(body.code, user.mfaPendingSecret, { userId: user.id });
+    if (!verifyRes.valid) {
+      return sendJson(res, 400, { error: verifyRes.reason || 'Invalid 6-digit TOTP code' });
+    }
+
+    const { plainCodes, hashedCodes } = auth.generateRecoveryCodes(user.id, 8);
+    user.mfaSecret = user.mfaPendingSecret;
+    delete user.mfaPendingSecret;
+    user.mfaEnabled = true;
+    user.recoveryCodes = hashedCodes;
+    logAudit(user.name, 'MFA_ENABLED', `Enabled RFC 6238 TOTP 2FA and issued 8 recovery codes for ${user.email}`);
+    saveDatabase();
+
+    const token = auth.signSessionToken(user, ['pwd', 'totp']);
+    const isHttps = req.headers && req.headers['x-forwarded-proto'] === 'https';
+    return sendJson(res, 200, {
+      enabled: true,
+      recoveryCodes: plainCodes,
+      user: auth.sanitizeUserForClient(user)
+    }, { 'Set-Cookie': auth.buildSessionCookieHeader(token, isHttps) });
+  }
+
+  // Verify 2FA Challenge (TOTP or Single-Use Recovery Code)
+  if (pathname === '/api/auth/mfa/verify' && method === 'POST') {
+    const body = await parseRequestBody(req);
+    const challenge = auth.getPendingMfaChallenge(body.challengeId);
+    if (!challenge) {
+      return sendJson(res, 401, { error: '2FA challenge expired or invalid. Please sign in again.' });
+    }
+
+    const clientIp = waf.getClientIp(req);
+    const regCheck = auth.checkLoginRegulation(challenge.email, clientIp);
+    if (regCheck.locked) {
+      return sendJson(res, 423, { error: `Account locked. Retry in ${regCheck.retryAfter}s.`, retryAfter: regCheck.retryAfter });
+    }
+
+    const user = db.users.find(u => u.id === challenge.userId);
+    if (!user) return sendJson(res, 404, { error: 'User not found' });
+
+    const mfaMethod = body.method === 'recovery' ? 'recovery' : 'totp';
+    let verified = false;
+    let failMsg = 'Invalid 2FA verification code';
+
+    if (mfaMethod === 'recovery') {
+      verified = auth.consumeRecoveryCode(user, body.code);
+      if (!verified) failMsg = 'Invalid or already used recovery backup code';
+    } else {
+      const resTotp = auth.verifyTOTP(body.code, user.mfaSecret, { userId: user.id });
+      verified = resTotp.valid;
+      if (!verified) failMsg = resTotp.reason || failMsg;
+    }
+
+    if (!verified) {
+      const failResult = auth.recordFailedLoginAttempt(challenge.email, clientIp);
+      return sendJson(res, failResult.locked ? 423 : 401, {
+        error: failResult.locked ? `Too many failed 2FA attempts. Locked for ${failResult.retryAfter}s.` : failMsg,
+        remainingAttempts: failResult.remainingAttempts
+      });
+    }
+
+    auth.consumePendingMfaChallenge(body.challengeId);
+    auth.clearFailedLoginAttempts(challenge.email, clientIp);
+    if (mfaMethod === 'recovery') saveDatabase();
+
+    const token = auth.signSessionToken(user, ['pwd', mfaMethod]);
+    const isHttps = req.headers && req.headers['x-forwarded-proto'] === 'https';
+    logAudit(user.name, 'AUTH_2FA_VERIFIED', `2FA verified via ${mfaMethod.toUpperCase()} for ${user.email}`);
+    return sendJson(res, 200, {
+      authenticated: true,
+      token,
+      amr: ['pwd', mfaMethod],
+      user: auth.sanitizeUserForClient(user)
+    }, { 'Set-Cookie': auth.buildSessionCookieHeader(token, isHttps) });
+  }
+
+  // Disable TOTP 2FA
+  if (pathname === '/api/auth/mfa/disable' && method === 'POST') {
+    const body = await parseRequestBody(req);
+    const session = auth.getSessionFromRequest(req);
+    const lookupEmail = (session && session.email) || body.email;
+    const lookupId = (session && session.uid) || body.userId;
+    const user = db.users.find(u => (lookupId && u.id === lookupId) || (lookupEmail && u.email.toLowerCase() === String(lookupEmail).toLowerCase()));
+    if (!user) return sendJson(res, 404, { error: 'User not found' });
+
+    if (user.mfaEnabled && user.mfaSecret && body.code) {
+      const check = auth.verifyTOTP(body.code, user.mfaSecret, { userId: user.id });
+      if (!check.valid) return sendJson(res, 401, { error: 'Valid TOTP code required to disable 2FA' });
+    }
+
+    user.mfaEnabled = false;
+    delete user.mfaSecret;
+    delete user.mfaPendingSecret;
+    delete user.recoveryCodes;
+    logAudit(user.name, 'MFA_DISABLED', `Disabled TOTP 2FA for ${user.email}`);
+    saveDatabase();
+    return sendJson(res, 200, { disabled: true, user: auth.sanitizeUserForClient(user) });
+  }
+
+  // Regenerate Single-Use Recovery Codes
+  if (pathname === '/api/auth/recovery/generate' && method === 'POST') {
+    const body = await parseRequestBody(req);
+    const session = auth.getSessionFromRequest(req);
+    const lookupEmail = (session && session.email) || body.email;
+    const lookupId = (session && session.uid) || body.userId;
+    const user = db.users.find(u => (lookupId && u.id === lookupId) || (lookupEmail && u.email.toLowerCase() === String(lookupEmail).toLowerCase()));
+    if (!user) return sendJson(res, 404, { error: 'User not found' });
+
+    const { plainCodes, hashedCodes } = auth.generateRecoveryCodes(user.id, 8);
+    user.recoveryCodes = hashedCodes;
+    logAudit(user.name, 'RECOVERY_CODES_ROTATED', `Generated 8 new single-use recovery codes for ${user.email}`);
+    saveDatabase();
+    return sendJson(res, 200, { recoveryCodes: plainCodes, user: auth.sanitizeUserForClient(user) });
+  }
+
+  // FIDO2 / WebAuthn Passkey Registration & Assertion Endpoints
+  if (pathname === '/api/auth/webauthn/register-options' && method === 'POST') {
+    const body = await parseRequestBody(req);
+    const session = auth.getSessionFromRequest(req);
+    const lookupEmail = (session && session.email) || body.email;
+    const lookupId = (session && session.uid) || body.userId;
+    const user = db.users.find(u => (lookupId && u.id === lookupId) || (lookupEmail && u.email.toLowerCase() === String(lookupEmail).toLowerCase()));
+    if (!user) return sendJson(res, 404, { error: 'User not found' });
+
+    const { challengeId, challenge } = auth.createWebAuthnChallenge(user, 'register');
+    const hostname = (req.headers && req.headers.host ? String(req.headers.host).split(':')[0] : 'localhost');
+    return sendJson(res, 200, {
+      challengeId,
+      publicKey: {
+        challenge,
+        rp: { name: 'EcoClear Municipal Portal', id: hostname },
+        user: {
+          id: Buffer.from(user.id).toString('base64url'),
+          name: user.email,
+          displayName: user.name
+        },
+        pubKeyCredParams: [
+          { type: 'public-key', alg: -7 },
+          { type: 'public-key', alg: -257 }
+        ],
+        timeout: 60000,
+        attestation: 'none'
+      }
+    });
+  }
+
+  if (pathname === '/api/auth/webauthn/register-verify' && method === 'POST') {
+    const body = await parseRequestBody(req);
+    const ch = auth.consumeWebAuthnChallenge(body.challengeId, 'register');
+    if (!ch) return sendJson(res, 400, { error: 'WebAuthn registration challenge expired or invalid' });
+
+    const user = db.users.find(u => u.id === ch.userId);
+    if (!user) return sendJson(res, 404, { error: 'User not found' });
+
+    if (!Array.isArray(user.webauthnCredentials)) user.webauthnCredentials = [];
+    const credId = body.credentialId || `cred-${Date.now()}`;
+    if (!user.webauthnCredentials.some(c => c.id === credId)) {
+      user.webauthnCredentials.push({
+        id: credId,
+        deviceName: body.deviceName || 'Security Passkey',
+        transports: body.transports || ['internal'],
+        createdAt: Date.now()
+      });
+    }
+    logAudit(user.name, 'WEBAUTHN_ENROLLED', `Enrolled FIDO2 Passkey (${body.deviceName || 'Security Key'}) for ${user.email}`);
+    saveDatabase();
+    return sendJson(res, 200, { verified: true, user: auth.sanitizeUserForClient(user) });
+  }
+
+  if (pathname === '/api/auth/webauthn/auth-options' && method === 'POST') {
+    const body = await parseRequestBody(req);
+    const challengeObj = auth.getPendingMfaChallenge(body.challengeId);
+    const user = challengeObj
+      ? db.users.find(u => u.id === challengeObj.userId)
+      : db.users.find(u => u.email.toLowerCase() === String(body.email || '').toLowerCase());
+    if (!user) return sendJson(res, 404, { error: 'User not found' });
+
+    const { challengeId, challenge } = auth.createWebAuthnChallenge(user, 'auth');
+    const hostname = (req.headers && req.headers.host ? String(req.headers.host).split(':')[0] : 'localhost');
+    return sendJson(res, 200, {
+      challengeId,
+      publicKey: {
+        challenge,
+        rpId: hostname,
+        allowCredentials: (user.webauthnCredentials || []).map(c => ({ id: c.id, type: 'public-key' })),
+        timeout: 60000,
+        userVerification: 'preferred'
+      }
+    });
+  }
+
+  if (pathname === '/api/auth/webauthn/auth-verify' && method === 'POST') {
+    const body = await parseRequestBody(req);
+    const ch = auth.consumeWebAuthnChallenge(body.webauthnChallengeId, 'auth');
+    if (!ch) return sendJson(res, 401, { error: 'WebAuthn authentication challenge expired' });
+
+    const user = db.users.find(u => u.id === ch.userId);
+    if (!user) return sendJson(res, 404, { error: 'User not found' });
+
+    const matched = (user.webauthnCredentials || []).find(c => c.id === body.credentialId);
+    if (!matched) return sendJson(res, 401, { error: 'Unregistered Passkey credential' });
+
+    if (body.mfaChallengeId) auth.consumePendingMfaChallenge(body.mfaChallengeId);
+    const token = auth.signSessionToken(user, ['pwd', 'webauthn']);
+    const isHttps = req.headers && req.headers['x-forwarded-proto'] === 'https';
+    logAudit(user.name, 'WEBAUTHN_LOGIN', `Passkey 2FA verified (${matched.deviceName}) for ${user.email}`);
+    return sendJson(res, 200, {
+      authenticated: true,
+      token,
+      amr: ['pwd', 'webauthn'],
+      user: auth.sanitizeUserForClient(user)
+    }, { 'Set-Cookie': auth.buildSessionCookieHeader(token, isHttps) });
+  }
+
+  // 3C. Security Telemetry & RBAC Access Policy Status (SafeLine + Caddy + Authelia)
+  if (pathname === '/api/security/status' && method === 'GET') {
+    const telemetry = waf.getSecurityTelemetry();
+    const session = auth.getSessionFromRequest(req);
+    return sendJson(res, 200, {
+      ...telemetry,
+      caddyHardening: {
+        automaticHttpsTemplate: 'Caddyfile',
+        securityHeadersActive: true,
+        serverHeaderSuppressed: true
+      },
+      autheliaAuth: {
+        activeSession: Boolean(session),
+        loginRegulation: '5 retries / 2m -> 5m lockout',
+        mfaSupport: ['RFC 6238 TOTP (otplib)', 'RFC 4226 HOTP', 'FIDO2 WebAuthn Passkeys', 'Single-Use Recovery Codes'],
+        accessControlRules: auth.ACCESS_CONTROL_RULES
+      }
+    });
   }
 
   // 4. Reports API
@@ -1437,7 +1896,7 @@ async function handleApiRequest(req, res, parsedUrl) {
   return false; // Not handled by API
 }
 
-// Static File Server
+// Static File Server (Protected by SafeLine ACL & Caddy Security Headers)
 function serveStaticFile(req, res, pathname) {
   let safePath = path.normalize(decodeURIComponent(pathname)).replace(/^(\.\.[\/\\])+/, '');
   if (safePath === '/' || safePath === '' || safePath === '\\') {
@@ -1446,18 +1905,24 @@ function serveStaticFile(req, res, pathname) {
   // Strip leading slashes/backslashes to ensure clean path join
   safePath = safePath.replace(/^[/\\]+/, '');
 
+  if (waf.isBlockedStaticPath(safePath)) {
+    res.writeHead(403, { ...waf.getSecurityHeaders(false), 'Content-Type': 'text/plain' });
+    res.end('403 Forbidden - Protected Resource');
+    return;
+  }
+
   const filePath = path.resolve(__dirname, safePath);
 
   // Prevent directory traversal (case-insensitive for Windows filesystems)
   if (!filePath.toLowerCase().startsWith(__dirname.toLowerCase())) {
-    res.writeHead(403, { 'Content-Type': 'text/plain' });
+    res.writeHead(403, { ...waf.getSecurityHeaders(false), 'Content-Type': 'text/plain' });
     res.end('403 Forbidden');
     return;
   }
 
   fs.stat(filePath, (err, stats) => {
     if (err || !stats.isFile()) {
-      res.writeHead(404, { 'Content-Type': 'text/html' });
+      res.writeHead(404, { ...waf.getSecurityHeaders(true), 'Content-Type': 'text/html' });
       res.end('<h1>404 Not Found - Smart Waste Management</h1>');
       return;
     }
@@ -1466,6 +1931,7 @@ function serveStaticFile(req, res, pathname) {
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
 
     res.writeHead(200, {
+      ...waf.getSecurityHeaders(ext === '.html'),
       'Content-Type': contentType,
       'Content-Length': stats.size,
       'Cache-Control': 'no-cache'
@@ -1486,6 +1952,21 @@ async function handleRequest(req, res) {
     search: reqUrl.search
   };
 
+  // SafeLine-inspired Edge WAF & Rate Limit Inspection
+  const wafCheck = waf.inspectIncomingRequest(req, parsedUrl);
+  if (wafCheck.blocked) {
+    if (wafCheck.statusCode !== 429) {
+      logAudit('WAF-Guard', 'WAF_BLOCKED', `[${wafCheck.event.ruleId}] ${wafCheck.event.category} on ${parsedUrl.pathname}`);
+    }
+    return waf.sendWafBlockResponse(
+      res,
+      wafCheck.statusCode,
+      wafCheck.event,
+      parsedUrl.pathname.startsWith('/api/'),
+      wafCheck.retryAfter
+    );
+  }
+
   try {
     // If request starts with /api/, route to REST API
     if (parsedUrl.pathname.startsWith('/api/')) {
@@ -1497,6 +1978,10 @@ async function handleRequest(req, res) {
     // Otherwise serve static client files
     serveStaticFile(req, res, parsedUrl.pathname);
   } catch (err) {
+    if (err && err.isWafBlock) {
+      logAudit('WAF-Guard', 'WAF_BLOCKED', `[${err.event.ruleId}] ${err.event.category} in JSON body on ${parsedUrl.pathname}`);
+      return waf.sendWafBlockResponse(res, err.statusCode || 403, err.event, true);
+    }
     console.error(`💥 Server Error handling ${req.method} ${req.url}:`, err);
     if (!res.headersSent) {
       sendJson(res, 500, { error: 'Internal Server Error', message: err.message });

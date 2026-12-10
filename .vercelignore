@@ -1,5 +1,7 @@
 server.js
 serve.js
+security_waf.js
+auth_security.js
 api/
 data/
 supabase/
@@ -10,3 +12,7 @@ deploy_app_section27.js
 deploy_styles_section27.js
 fix_3d_tools.js
 SUPABASE_BACKEND_GUIDE.md
+Caddyfile
+docker-compose.security.yml
+SECURITY.md
+DESIGN.md

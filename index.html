@@ -70,6 +70,7 @@
         <button type="button" class="btn btn-outline btn-xs" id="keyboardShortcutsBtn" onclick="openKeyboardShortcutsModal()" title="Keyboard Shortcuts (Shift + ?)">⌨️ ?</button>
 
         <button type="button" class="btn btn-outline btn-xs nav-3d-btn" id="nav3DTwinBtn" onclick="EcoClear3D.openCityTwin()" title="Explore 3D Digital Twin City Model">🧊 3D Twin</button>
+        <button type="button" class="btn btn-outline btn-xs" id="navSecurityMfaBtn" onclick="openSecurityMfaModal()" title="Manage TOTP 2FA, Passkeys & Recovery Codes">🔐 2FA</button>
         <a href="transparency.html" class="btn btn-outline btn-xs" id="navTransparencyBtn" title="Public City-Wide Transparency Dashboard">🌐 Transparency</a>
         <button type="button" class="btn btn-outline btn-xs" id="navAboutBtn" onclick="openAboutProjectModal()">ℹ️ About Project</button>
         <span id="backendStatusPill" class="backend-status-pill" title="Live status of Node.js REST API server">🟢 REST API Online</span>
@@ -1695,6 +1696,7 @@
         <div id="adminTabWorkers" class="auth-tab" onclick="switchAdminTab('workers')">Crew Metrics</div>
         <div id="adminTabRedemptions" class="auth-tab" onclick="switchAdminTab('redemptions')">🎁 Redemption Requests</div>
         <div id="adminTabLogs" class="auth-tab" onclick="switchAdminTab('logs')">📜 Operational Audit Trail</div>
+        <div id="adminTabSecurity" class="auth-tab" onclick="switchAdminTab('security')">🛡️ WAF &amp; Auth</div>
       </div>
 
       <!-- Admin Section 1: Unified Feed -->
@@ -2187,6 +2189,83 @@
                 <canvas id="adminComplianceTrendChart"></canvas>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Admin Section: SafeLine WAF, Caddy Edge Hardening & Authelia RBAC -->
+      <div id="adminPanelSecurity" style="display: none;">
+        <div class="card" style="margin-bottom: 1.25rem;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1rem;">
+            <div>
+              <h3 style="margin: 0; font-size: 1.2rem;">🛡️ Edge WAF, Caddy Headers &amp; Authelia Access Control</h3>
+              <p class="text-muted" style="margin: 0.2rem 0 0; font-size: 0.84rem;">Live telemetry from SafeLine-inspired request inspection, rate limiting, Caddy security headers, and RFC 6238 TOTP / WebAuthn governance.</p>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" onclick="renderAdminSecurityPanel()">🔄 Refresh Telemetry</button>
+          </div>
+
+          <div class="stats-grid" style="margin-bottom: 1.25rem;">
+            <div class="stat-card">
+              <div class="stat-icon">🔍</div>
+              <div>
+                <div id="secStatInspected" class="stat-number">0</div>
+                <div class="stat-label">Requests Inspected</div>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon" style="color: var(--civic-signal-crimson);">🛑</div>
+              <div>
+                <div id="secStatBlocked" class="stat-number">0</div>
+                <div class="stat-label">WAF Attacks Blocked</div>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon" style="color: var(--civic-signal-amber);">⏱️</div>
+              <div>
+                <div id="secStatRateLimited" class="stat-number">0</div>
+                <div class="stat-label">Rate-Limited (429)</div>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon" style="color: var(--civic-cobalt-accent);">🔒</div>
+              <div>
+                <div id="secStatBans" class="stat-number">0</div>
+                <div class="stat-label">Active Cooldown Bans</div>
+              </div>
+            </div>
+          </div>
+
+          <div id="adminSecurityProtectionsList" style="display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 1.25rem;"></div>
+
+          <h4 style="font-size: 0.98rem; margin-bottom: 0.5rem;">🔑 Authelia Declarative RBAC Access Policies</h4>
+          <div class="table-responsive" style="margin-bottom: 1.25rem;">
+            <table class="custom-table">
+              <thead>
+                <tr>
+                  <th>Rule ID</th>
+                  <th>Protected Resources</th>
+                  <th>Policy</th>
+                  <th>Description</th>
+                </tr>
+              </thead>
+              <tbody id="adminSecurityAclBody"></tbody>
+            </table>
+          </div>
+
+          <h4 style="font-size: 0.98rem; margin-bottom: 0.5rem;">🚨 Recent Intercepted Threat Events</h4>
+          <div class="table-responsive">
+            <table class="custom-table">
+              <thead>
+                <tr>
+                  <th>Event ID</th>
+                  <th>Time</th>
+                  <th>Rule ID</th>
+                  <th>Threat Category</th>
+                  <th>Request Target</th>
+                </tr>
+              </thead>
+              <tbody id="adminSecurityEventsBody"></tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -3488,6 +3567,132 @@
     </div>
   </div>
 
+  <!-- ==========================================
+       SECURITY & MFA CENTER MODAL (otplib TOTP, Recovery Codes & WebAuthn Passkeys)
+       ========================================== -->
+  <div id="securityMfaModal" class="modal-overlay">
+    <div class="modal-card" style="max-width: 640px;">
+      <button class="modal-close" onclick="closeModal('securityMfaModal')">×</button>
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1rem; padding-right: 2rem;">
+        <div>
+          <h3 style="margin: 0; font-size: 1.25rem;">🔐 Account Security &amp; Multi-Factor Auth</h3>
+          <p class="text-muted" style="margin: 0.2rem 0 0; font-size: 0.82rem;">Powered by RFC 6238 TOTP (otplib), FIDO2 Passkeys, &amp; Authelia session governance.</p>
+        </div>
+        <span id="mfaStatusBadge" class="badge badge-reported">🟡 1FA Only</span>
+      </div>
+
+      <div class="inset-panel" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1.1rem;">
+        <div style="font-size: 0.82rem;">
+          <span class="text-muted">Session Trust:</span>
+          <span id="mfaSessionAmrBadge" class="badge badge-assigned" style="margin-left: 0.35rem;">Checking...</span>
+        </div>
+        <div style="display: flex; gap: 1rem; font-size: 0.82rem;">
+          <span>Passkeys: <strong id="mfaPasskeyCount">0</strong></span>
+          <span>Recovery Codes Left: <strong id="mfaRecoveryCount">0</strong></span>
+        </div>
+      </div>
+
+      <!-- TOTP Enrollment Flow -->
+      <div id="mfaTotpSetupArea" class="card" style="margin-bottom: 1rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+          <div>
+            <h4 style="margin: 0; font-size: 1rem;">📱 Authenticator App (TOTP)</h4>
+            <p class="text-muted" style="margin: 0.2rem 0 0; font-size: 0.8rem;">Pair Google Authenticator, Authy, or 1Password using RFC 6238 6-digit codes.</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="startTotpEnrollment()">Generate QR &amp; Secret</button>
+        </div>
+
+        <div id="mfaQrSetupStep" style="display: none; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--civic-border);">
+          <div style="display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 1rem; align-items: center;">
+            <div id="mfaQrVisualBox"></div>
+            <div style="min-width: 0;">
+              <div style="font-size: 0.78rem; font-weight: 700; margin-bottom: 0.25rem;">Manual Base32 Secret:</div>
+              <div style="display: flex; gap: 0.4rem; align-items: center; margin-bottom: 0.65rem;">
+                <code id="mfaSecretDisplay" style="padding: 0.3rem 0.55rem; background: var(--civic-surface-muted); border: 1px solid var(--civic-border); border-radius: 6px; font-size: 0.78rem; overflow-x: auto;"></code>
+                <button type="button" class="btn btn-outline btn-xs" onclick="copySecurityText('mfaSecretDisplay')">Copy</button>
+              </div>
+              <div style="font-size: 0.78rem; font-weight: 700; margin-bottom: 0.25rem;">Provisioning URI (<code>otpauth://</code>):</div>
+              <div style="display: flex; gap: 0.4rem; margin-bottom: 0.75rem;">
+                <input type="text" id="mfaOtpAuthUriInput" class="form-control" readonly style="font-family: var(--font-mono); font-size: 0.74rem;">
+                <button type="button" class="btn btn-outline btn-xs" onclick="copySecurityText('mfaOtpAuthUriInput')">Copy</button>
+              </div>
+              <div style="display: flex; gap: 0.5rem; align-items: center;">
+                <input type="text" id="mfaEnableCodeInput" class="form-control" maxlength="6" placeholder="Enter 6-digit code" style="max-width: 170px; font-family: var(--font-mono);">
+                <button type="button" class="btn btn-primary btn-sm" onclick="confirmEnableTotp()">Verify &amp; Activate 2FA</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Enabled TOTP Controls -->
+      <div id="mfaTotpEnabledArea" class="card" style="display: none; margin-bottom: 1rem; border-color: var(--civic-spruce-green);">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+          <div>
+            <h4 style="margin: 0; font-size: 1rem; color: var(--civic-spruce-green);">✓ TOTP 2FA Active</h4>
+            <p class="text-muted" style="margin: 0.2rem 0 0; font-size: 0.8rem;">Your next sign-in will enforce an Authelia 2FA step-up verification.</p>
+          </div>
+          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            <button type="button" class="btn btn-outline btn-xs" onclick="regenerateRecoveryCodes()">🔑 New Backup Codes</button>
+            <button type="button" class="btn btn-danger btn-xs" onclick="disableUserMfa()">Disable 2FA</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Single-Use Recovery Codes Output -->
+      <div id="mfaRecoveryCodesBox" class="inset-panel" style="display: none; margin-bottom: 1rem;">
+        <div style="font-size: 0.82rem; font-weight: 700; margin-bottom: 0.4rem;">🗝️ Single-Use Recovery Backup Codes (Store Safely)</div>
+        <p class="text-muted" style="font-size: 0.76rem; margin-bottom: 0.65rem;">Each code works once if you lose access to your authenticator device.</p>
+        <div id="mfaRecoveryCodesList" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 0.45rem;"></div>
+      </div>
+
+      <!-- FIDO2 / WebAuthn Passkeys -->
+      <div class="card">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+          <div>
+            <h4 style="margin: 0; font-size: 1rem;">🧬 FIDO2 / WebAuthn Passkey</h4>
+            <p class="text-muted" style="margin: 0.2rem 0 0; font-size: 0.8rem;">Enroll a hardware security key or biometric platform passkey for 2FA.</p>
+            <div id="mfaPasskeyStatusMsg" class="text-muted" style="font-size: 0.76rem; margin-top: 0.35rem;"></div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" onclick="enrollWebAuthnPasskey()">+ Enroll Passkey</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       AUTHELIA 2FA LOGIN STEP-UP CHALLENGE MODAL
+       ========================================== -->
+  <div id="mfaVerifyModal" class="modal-overlay">
+    <div class="modal-card" style="max-width: 440px;">
+      <button class="modal-close" onclick="closeModal('mfaVerifyModal')">×</button>
+      <div style="margin-bottom: 1rem;">
+        <span class="badge badge-assigned" style="margin-bottom: 0.5rem;">Authelia 2FA Gate</span>
+        <h3 style="margin: 0; font-size: 1.25rem;">Two-Factor Verification Required</h3>
+        <p class="text-muted" style="margin: 0.25rem 0 0; font-size: 0.82rem;">Verify second factor for <strong id="mfaChallengeEmail"></strong></p>
+      </div>
+
+      <form onsubmit="submitMfaChallenge(event)">
+        <div class="form-group">
+          <label class="form-label" for="mfaChallengeMethodSelect">Verification Method</label>
+          <select id="mfaChallengeMethodSelect" class="form-control">
+            <option value="totp">6-Digit Authenticator Code (TOTP)</option>
+            <option value="recovery">Single-Use Recovery Backup Code</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="mfaChallengeCodeInput">Verification Code</label>
+          <input type="text" id="mfaChallengeCodeInput" class="form-control" placeholder="e.g. 123456 or ABCD-1234" style="font-family: var(--font-mono);" required>
+        </div>
+        <div id="mfaChallengeError" style="display: none; color: var(--civic-signal-crimson); font-size: 0.82rem; font-weight: 600; margin-bottom: 0.75rem;"></div>
+        <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+          <button type="submit" class="btn btn-primary" style="width: 100%;">Verify &amp; Sign In</button>
+          <button type="button" id="mfaUsePasskeyBtn" class="btn btn-outline btn-sm" style="display: none; width: 100%;" onclick="submitMfaPasskeyAssertion()">🧬 Verify with FIDO2 Passkey</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Leaflet Map JS -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <!-- Chart.js for Impact Visualizer -->
@@ -3501,6 +3706,7 @@
   <!-- App JS Engine -->
   <!-- Supabase PostgreSQL Backend & Realtime Service -->
   <script src="supabase_service.js?v=1.0"></script>
+  <script src="security_ui.js?v=1.0"></script>
   <script src="app.js?v=2.6"></script>
 </body>
 </html>

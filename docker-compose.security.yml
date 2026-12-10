@@ -1,0 +1,61 @@
+# ============================================================================
+# EcoClear Production Security Stack (Caddy + SafeLine WAF + Authelia + App)
+# Usage: docker compose -f docker-compose.security.yml up -d
+# ============================================================================
+
+services:
+  ecoclear-app:
+    image: node:20-alpine
+    container_name: ecoclear-app
+    working_dir: /app
+    volumes:
+      - ./:/app
+    command: node server.js
+    environment:
+      - PORT=8080
+      - ECOCLEAR_SESSION_SECRET=${ECOCLEAR_SESSION_SECRET:-change-me-in-production}
+    expose:
+      - "8080"
+    restart: unless-stopped
+    networks:
+      - ecoclear-net
+
+  # Caddy v2 Edge Reverse Proxy (Automatic HTTPS + Hardened Headers)
+  caddy:
+    image: caddy:2-alpine
+    container_name: ecoclear-caddy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - ecoclear-app
+    restart: unless-stopped
+    networks:
+      - ecoclear-net
+
+  # Authelia SSO & 2FA Portal Companion (Optional standalone reverse-proxy auth)
+  authelia:
+    image: authelia/authelia:latest
+    container_name: ecoclear-authelia
+    expose:
+      - "9091"
+    environment:
+      - TZ=Asia/Kolkata
+    restart: unless-stopped
+    profiles:
+      - full-security
+    networks:
+      - ecoclear-net
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  ecoclear-net:
+    driver: bridge

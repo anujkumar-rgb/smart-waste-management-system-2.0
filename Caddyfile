@@ -1,0 +1,75 @@
+# ============================================================================
+# EcoClear Municipal Smart Waste Platform — Caddy v2 Hardened Configuration
+# Features from caddyserver/caddy: Automatic HTTPS, Security Headers,
+# Compression, Sensitive File ACL, Request Body Guard & ForwardAuth Ready
+# ============================================================================
+
+(security-headers) {
+	header {
+		# Enforce HTTPS (HSTS)
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+
+		# Prevent MIME-type sniffing & clickjacking
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+
+		# Privacy & browser capability policies
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(self), microphone=(self), geolocation=(self)"
+		Cross-Origin-Opener-Policy "same-origin-allow-popups"
+
+		# Strip server technology disclosure headers
+		-Server
+		-X-Powered-By
+	}
+}
+
+(sensitive-block) {
+	@sensitive {
+		path /.git* /.env* /data/* /supabase/* /server.js /serve.js /security_waf.js /auth_security.js /verify.js /package*.json /Caddyfile /docker-compose*.yml
+	}
+	respond @sensitive "403 Forbidden - Protected Municipal Resource" 403
+}
+
+# Local / Development HTTP Entry (Replace with your domain for Automatic HTTPS via Let's Encrypt)
+:80, localhost {
+	encode zstd gzip
+	import security-headers
+	import sensitive-block
+
+	request_body {
+		max_size 10MB
+	}
+
+	# Optional Authelia / EcoClear ForwardAuth Gate for Admin Endpoints
+	# forward_auth localhost:8080 {
+	#     uri /api/auth/verify
+	#     copy_headers Remote-User Remote-Name Remote-Email Remote-Groups Remote-AMR
+	# }
+
+	reverse_proxy 127.0.0.1:8080 {
+		health_uri /api/health
+		health_interval 15s
+		health_timeout 5s
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Real-IP {remote_host}
+	}
+}
+
+# Production Domain Template (Uncomment and set your domain to enable Automatic HTTPS)
+# ecoclear.example.com {
+# 	encode zstd gzip
+# 	import security-headers
+# 	import sensitive-block
+#
+# 	request_body {
+# 		max_size 10MB
+# 	}
+#
+# 	reverse_proxy 127.0.0.1:8080 {
+# 		health_uri /api/health
+# 		health_interval 15s
+# 		header_up X-Forwarded-Proto {scheme}
+# 		header_up X-Real-IP {remote_host}
+# 	}
+# }
