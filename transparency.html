@@ -11,131 +11,172 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=3.0">
   <style>
     .transparency-header {
-      background: linear-gradient(135deg, var(--civic-forest-ink) 0%, #1e3a2f 100%);
+      background: linear-gradient(155deg, #0d261c 0%, #09130f 100%);
+      color: #f1f5f3;
+      padding: 2.25rem 2rem;
+      border-radius: var(--radius-lg);
+      border: 1px solid rgba(16, 185, 129, 0.24);
+      margin-bottom: 1.75rem;
+      box-shadow: var(--shadow-md);
+      position: relative;
+      overflow: hidden;
+    }
+    .transparency-header h1 {
       color: #ffffff;
-      padding: 2.5rem 1.5rem;
-      border-radius: var(--radius-sm);
-      margin-bottom: 2rem;
+    }
+    .transparency-header p {
+      color: #b7cbc1;
     }
     .stat-hero-card {
       background: var(--civic-surface);
       border: 1px solid var(--civic-border);
-      border-radius: var(--radius-sm);
-      padding: 1.5rem;
+      border-radius: var(--radius-md);
+      padding: 1.4rem 1.25rem;
       text-align: center;
-      box-shadow: var(--shadow-sm);
+      box-shadow: var(--shadow-xs);
+      transition: border-color 150ms ease, transform 150ms ease;
+    }
+    .stat-hero-card:hover {
+      border-color: var(--civic-border-strong);
+      transform: translateY(-2px);
     }
     .stat-hero-number {
-      font-size: 2.2rem;
-      font-weight: 800;
+      font-family: var(--font-display);
+      font-size: 2.15rem;
+      font-weight: 700;
       color: var(--civic-forest-ink);
       line-height: 1.1;
-      margin: 0.5rem 0 0.25rem 0;
+      margin: 0.45rem 0 0.25rem 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .stat-hero-label {
+      font-size: 0.85rem;
+      color: var(--civic-text-muted);
+      font-weight: 600;
     }
     .kpi-badge {
-      display: inline-block;
-      padding: 0.25rem 0.65rem;
-      border-radius: 9999px;
-      font-size: 0.75rem;
+      display: inline-flex;
+      align-items: center;
+      padding: 0.24rem 0.65rem;
+      border-radius: var(--radius-full);
+      font-size: 0.74rem;
       font-weight: 700;
-      font-family: monospace;
+      font-family: var(--font-mono);
+      white-space: nowrap;
+    }
+    .ward-rank-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.85rem 1rem;
+      background: var(--civic-surface-muted);
+      border: 1px solid var(--civic-border);
+      border-radius: var(--radius-sm);
+      flex-wrap: wrap;
+    }
+    .ward-rank-meta {
+      font-size: 0.78rem;
+      color: var(--civic-text-muted);
+      margin-top: 0.15rem;
     }
   </style>
 </head>
 <body>
 
   <!-- Sticky Navbar -->
-  <header class="navbar">
+  <header class="navbar frosted-glass-nav">
     <div class="container nav-container">
       <div class="brand-logo">
         <div class="brand-icon">♻</div>
         <div>
           <span>EcoClear</span>
-          <span style="font-size: 0.72rem; font-weight: 700; color: #64748b; display: block; line-height: 1;">Civic Waste Transparency</span>
+          <span class="brand-subtitle">Civic Waste Transparency</span>
         </div>
       </div>
       <div class="nav-user-bar">
         <span class="backend-status-pill" id="publicApiPill">🟢 Public Real-Time Feed</span>
         <button type="button" class="btn btn-outline btn-sm nav-3d-btn" onclick="EcoClear3D.openCityTwin()" title="Explore 3D Digital Twin City Model">🧊 3D City Twin</button>
+        <button type="button" id="transparencyThemeToggleBtn" class="theme-toggle-btn" aria-label="Toggle Theme" title="Toggle Light/Dark Theme" onclick="toggleTransparencyTheme()">☀️</button>
         <a href="index.html" class="btn btn-outline btn-sm">← Back to Portal / Login</a>
       </div>
     </div>
   </header>
 
-  <main class="container" style="padding-top: 2rem; padding-bottom: 3rem;">
+  <main class="container" style="padding-top: 1.75rem; padding-bottom: 3rem;">
 
     <div class="transparency-header">
-      <div style="max-width: 800px;">
-        <span class="role-pill" style="background: rgba(255,255,255,0.2); color: white; margin-bottom: 0.5rem; display: inline-block;">Statutory Public Disclosure</span>
-        <h1 style="font-size: 2.2rem; margin: 0.5rem 0; line-height: 1.2;">Public Civic Waste Transparency Portal</h1>
-        <p style="opacity: 0.9; font-size: 0.95rem; margin: 0;">Open aggregate operational data enforcing Swachh Bharat Mission (SBM 2.0) guidelines and SWM Rules 2026. Zero personal, medical, or individual citizen data is exposed.</p>
+      <div style="max-width: 780px;">
+        <span class="role-pill" style="background: rgba(16, 185, 129, 0.2); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.35); margin-bottom: 0.65rem; display: inline-block;">Statutory Public Disclosure</span>
+        <h1 style="font-size: clamp(1.65rem, 2.8vw, 2.25rem); margin: 0.35rem 0 0.6rem 0; line-height: 1.15;">Public Civic Waste Transparency Portal</h1>
+        <p style="font-size: 0.95rem; margin: 0; line-height: 1.55;">Open aggregate operational data enforcing Swachh Bharat Mission (SBM 2.0) guidelines and SWM Rules 2026. Zero personal, medical, or individual citizen data is exposed.</p>
       </div>
     </div>
 
     <!-- Live City-Wide Overview Grid -->
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1.25rem; margin-bottom: 2rem;">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1.15rem; margin-bottom: 1.75rem;">
       <div class="stat-hero-card">
-        <div style="font-size: 1.75rem;">📋</div>
+        <div style="font-size: 1.65rem;">📋</div>
         <div class="stat-hero-number" id="statReportsToday">4</div>
-        <div style="font-size: 0.85rem; color: #64748b; font-weight: 600;">Today's Reports Logged</div>
+        <div class="stat-hero-label">Today's Reports Logged</div>
       </div>
       <div class="stat-hero-card">
-        <div style="font-size: 1.75rem;">✅</div>
+        <div style="font-size: 1.65rem;">✅</div>
         <div class="stat-hero-number" id="statClearedToday" style="color: var(--civic-spruce-green);">1</div>
-        <div style="font-size: 0.85rem; color: #64748b; font-weight: 600;">Sanitized & Cleared Reports</div>
+        <div class="stat-hero-label">Sanitized &amp; Cleared Reports</div>
       </div>
       <div class="stat-hero-card">
-        <div style="font-size: 1.75rem;">♻️</div>
+        <div style="font-size: 1.65rem;">♻️</div>
         <div class="stat-hero-number" id="statSegregationAvg" style="color: var(--civic-cobalt-accent);">72%</div>
-        <div style="font-size: 0.85rem; color: #64748b; font-weight: 600;">City-Wide Segregation Rate</div>
-        <div style="font-size: 0.72rem; color: #166534; margin-top: 0.25rem; font-weight: 700;">Target: 60%+ (🟢 Compliant)</div>
+        <div class="stat-hero-label">City-Wide Segregation Rate</div>
+        <div style="font-size: 0.74rem; color: var(--civic-spruce-green); margin-top: 0.35rem; font-weight: 700;">Target: 60%+ (🟢 Compliant)</div>
       </div>
       <div class="stat-hero-card">
-        <div style="font-size: 1.75rem;">🏭</div>
+        <div style="font-size: 1.65rem;">🏭</div>
         <div class="stat-hero-number" id="statProcessingRate" style="color: var(--civic-forest-ink);">77.4%</div>
-        <div style="font-size: 0.85rem; color: #64748b; font-weight: 600;">Scientific Processing Rate</div>
-        <div style="font-size: 0.72rem; color: #b45309; margin-top: 0.25rem; font-weight: 700;">Target: 80%+ (🟡 Approaching)</div>
+        <div class="stat-hero-label">Scientific Processing Rate</div>
+        <div style="font-size: 0.74rem; color: var(--civic-signal-amber); margin-top: 0.35rem; font-weight: 700;">Target: 80%+ (🟡 Approaching)</div>
       </div>
     </div>
 
     <!-- Cleanest & Most Reported Wards Rankings -->
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1.5rem; margin-bottom: 2rem;">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 1.35rem; margin-bottom: 1.75rem;">
       <div class="card">
-        <h3 style="font-size: 1.2rem; margin-bottom: 0.35rem;">🏆 Cleanest Ranked Wards</h3>
-        <p style="color: #64748b; font-size: 0.82rem; margin-bottom: 1rem;">Ranked by segregation rate, collection consistency, and rapid resolution.</p>
+        <h3 style="font-size: 1.15rem; margin-bottom: 0.3rem;">🏆 Cleanest Ranked Wards</h3>
+        <p class="text-muted" style="font-size: 0.84rem; margin-bottom: 1rem;">Ranked by segregation rate, collection consistency, and rapid resolution.</p>
         <div id="cleanestWardsList" style="display: flex; flex-direction: column; gap: 0.75rem;">
-          <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background: var(--civic-surface-muted); border-radius: var(--radius-xs);">
-            <div><strong>🥇 Ward K/East - Andheri Industrial</strong><div style="font-size: 0.78rem; color: #64748b;">Cleanliness Score: 92.4 / 100</div></div>
+          <div class="ward-rank-row">
+            <div><strong>🥇 Ward K/East - Andheri Industrial</strong><div class="ward-rank-meta">Cleanliness Score: 92.4 / 100</div></div>
             <span class="kpi-badge" style="background: var(--civic-spruce-soft); color: var(--civic-spruce-green);">Model Clean Ward</span>
           </div>
-          <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background: var(--civic-surface-muted); border-radius: var(--radius-xs);">
-            <div><strong>🥈 Ward G/South - Dadar & Elphinstone</strong><div style="font-size: 0.78rem; color: #64748b;">Cleanliness Score: 86.8 / 100</div></div>
+          <div class="ward-rank-row">
+            <div><strong>🥈 Ward G/South - Dadar &amp; Elphinstone</strong><div class="ward-rank-meta">Cleanliness Score: 86.8 / 100</div></div>
             <span class="kpi-badge" style="background: var(--civic-spruce-soft); color: var(--civic-spruce-green);">High Performing</span>
           </div>
-          <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background: var(--civic-surface-muted); border-radius: var(--radius-xs);">
-            <div><strong>🥉 Ward H/West - Bandra Residential</strong><div style="font-size: 0.78rem; color: #64748b;">Cleanliness Score: 84.1 / 100</div></div>
+          <div class="ward-rank-row">
+            <div><strong>🥉 Ward H/West - Bandra Residential</strong><div class="ward-rank-meta">Cleanliness Score: 84.1 / 100</div></div>
             <span class="kpi-badge" style="background: var(--civic-spruce-soft); color: var(--civic-spruce-green);">Standard Compliance</span>
           </div>
         </div>
       </div>
 
       <div class="card">
-        <h3 style="font-size: 1.2rem; margin-bottom: 0.35rem;">📍 Most Reported Municipal Wards</h3>
-        <p style="color: #64748b; font-size: 0.82rem; margin-bottom: 1rem;">Wards with highest citizen reporting engagement and sanitation alerts.</p>
+        <h3 style="font-size: 1.15rem; margin-bottom: 0.3rem;">📍 Most Reported Municipal Wards</h3>
+        <p class="text-muted" style="font-size: 0.84rem; margin-bottom: 1rem;">Wards with highest citizen reporting engagement and sanitation alerts.</p>
         <div id="mostReportedWardsList" style="display: flex; flex-direction: column; gap: 0.75rem;">
-          <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background: var(--civic-surface-muted); border-radius: var(--radius-xs);">
-            <div><strong>Ward G/South - Dadar & Elphinstone</strong><div style="font-size: 0.78rem; color: #64748b;">2 Active Citizen Reports</div></div>
-            <span class="kpi-badge" style="background: rgba(245,158,11,0.12); color: #b45309;">High Activity</span>
+          <div class="ward-rank-row">
+            <div><strong>Ward G/South - Dadar &amp; Elphinstone</strong><div class="ward-rank-meta">2 Active Citizen Reports</div></div>
+            <span class="kpi-badge" style="background: var(--civic-signal-amber-soft); color: var(--civic-signal-amber);">High Activity</span>
           </div>
-          <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background: var(--civic-surface-muted); border-radius: var(--radius-xs);">
-            <div><strong>Ward H/West - Bandra Residential</strong><div style="font-size: 0.78rem; color: #64748b;">1 Active Citizen Report</div></div>
+          <div class="ward-rank-row">
+            <div><strong>Ward H/West - Bandra Residential</strong><div class="ward-rank-meta">1 Active Citizen Report</div></div>
             <span class="kpi-badge" style="background: var(--civic-spruce-soft); color: var(--civic-spruce-green);">Moderate Activity</span>
           </div>
-          <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background: var(--civic-surface-muted); border-radius: var(--radius-xs);">
-            <div><strong>Ward K/East - Andheri Industrial</strong><div style="font-size: 0.78rem; color: #64748b;">1 Active Citizen Report</div></div>
+          <div class="ward-rank-row">
+            <div><strong>Ward K/East - Andheri Industrial</strong><div class="ward-rank-meta">1 Active Citizen Report</div></div>
             <span class="kpi-badge" style="background: var(--civic-spruce-soft); color: var(--civic-spruce-green);">Moderate Activity</span>
           </div>
         </div>
@@ -143,18 +184,43 @@
     </div>
 
     <!-- Statutory Framework Notice -->
-    <div style="background: var(--civic-surface-muted); padding: 1.5rem; border-radius: var(--radius-sm); border: 1px solid var(--civic-border);">
-      <h4 style="font-size: 1rem; margin-bottom: 0.5rem;">⚖️ Privacy & Statutory Disclosure Notice</h4>
-      <p style="font-size: 0.85rem; color: #475569; line-height: 1.6; margin: 0;">
+    <div class="inset-panel" style="padding: 1.35rem 1.5rem;">
+      <h4 style="font-size: 1rem; margin-bottom: 0.45rem;">⚖️ Privacy & Statutory Disclosure Notice</h4>
+      <p class="text-muted" style="font-size: 0.86rem; line-height: 1.6; margin: 0;">
         This public transparency feed is generated automatically by the municipal operations center. In strict compliance with statutory guidelines, this page enforces <strong>Zero Personal Identifiable Information (PII)</strong>. No resident names, telephone numbers, home GPS coordinates, or clinical healthcare identifiers are published.
       </p>
     </div>
 
   </main>
 
+  <footer class="app-footer no-print">
+    <div class="container app-footer-inner">
+      <div>
+        <strong style="color: var(--civic-forest-ink);">EcoClear Municipal Waste Network</strong> &middot; Public Transparency Feed
+      </div>
+      <div class="app-footer-links">
+        <a href="index.html">Operations Portal</a>
+        <button type="button" onclick="EcoClear3D.openCityTwin()">3D Digital Twin</button>
+      </div>
+    </div>
+  </footer>
+
   <script>
+    function applyTransparencyTheme(theme) {
+      document.documentElement.setAttribute('data-theme', theme);
+      const btn = document.getElementById('transparencyThemeToggleBtn');
+      if (btn) btn.textContent = theme === 'dark' ? '☀️' : '🌙';
+    }
+    function toggleTransparencyTheme() {
+      const current = document.documentElement.getAttribute('data-theme') || 'dark';
+      const next = current === 'dark' ? 'light' : 'dark';
+      localStorage.setItem('swm_theme', next);
+      applyTransparencyTheme(next);
+    }
     // Live update from backend or localStorage if available
     document.addEventListener('DOMContentLoaded', () => {
+      const savedTheme = localStorage.getItem('swm_theme') || 'dark';
+      applyTransparencyTheme(savedTheme);
       try {
         fetch('/api/stats')
           .then(r => r.json())
@@ -192,7 +258,7 @@
           <div style="font-size: 1.5rem;">🧊</div>
           <div>
             <h3 style="margin: 0; font-size: 1.15rem; line-height: 1.2;">Municipal 3D Digital Twin City Explorer</h3>
-            <p style="margin: 0; font-size: 0.76rem; color: #64748b;">Real-time 3D simulation of Mumbai municipal wards, active electric compactor routes, and central recycling plant.</p>
+            <p class="text-muted" style="margin: 0; font-size: 0.76rem;">Real-time 3D simulation of Mumbai municipal wards, active electric compactor routes, and central recycling plant.</p>
           </div>
         </div>
         <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">

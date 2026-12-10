@@ -27,7 +27,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <!-- App Stylesheet -->
-  <link rel="stylesheet" href="styles.css?v=2.6">
+  <link rel="stylesheet" href="styles.css?v=3.0">
 </head>
 <body>
 
@@ -38,7 +38,7 @@
         <div class="brand-icon">♻</div>
         <div>
           <span>EcoClear</span>
-          <span style="font-size: 0.72rem; font-weight: 700; color: #64748b; display: block; line-height: 1;">Municipal Waste Network</span>
+          <span class="brand-subtitle">Municipal Waste Network</span>
         </div>
       </div>
 
@@ -227,9 +227,9 @@
           </div>
         </div>
 
-        <div style="background: rgba(255,255,255,0.08); padding: 1.25rem; border-radius: var(--radius-sm); border: 1px solid rgba(255,255,255,0.18);">
-          <div style="font-size: 0.8rem; font-weight: 800; text-transform: uppercase; margin-bottom: 0.4rem; letter-spacing: 0.04em;">Multi-Stakeholder Access</div>
-          <p style="font-size: 0.82rem; opacity: 0.85;">Residents, schools, corporate offices, healthcare facilities, field workers, and municipal commissioners share a unified operational registry.</p>
+        <div class="auth-hero-footer-note">
+          <div style="font-size: 0.78rem; font-weight: 700; margin-bottom: 0.35rem; color: #6ee7b7;">Multi-Stakeholder Access</div>
+          <p style="font-size: 0.82rem; line-height: 1.5; margin: 0;">Residents, schools, corporate offices, healthcare facilities, field workers, and municipal commissioners share a unified operational registry.</p>
         </div>
       </div>
 
@@ -252,10 +252,8 @@
             <span>Sign in with Google</span>
           </button>
           
-          <div style="display: flex; align-items: center; text-align: center; margin: 0.75rem 0 1rem 0; color: #94a3b8; font-size: 0.75rem;">
-            <span style="flex: 1; border-bottom: 1px solid var(--civic-border);"></span>
-            <span style="padding: 0 0.5rem; text-transform: uppercase; letter-spacing: 0.05em;">or sign in with email</span>
-            <span style="flex: 1; border-bottom: 1px solid var(--civic-border);"></span>
+          <div class="auth-divider">
+            <span>or sign in with email</span>
           </div>
 
           <div class="form-group">
@@ -282,10 +280,8 @@
             <span>Sign up with Google</span>
           </button>
 
-          <div style="display: flex; align-items: center; text-align: center; margin: 0.75rem 0 1rem 0; color: #94a3b8; font-size: 0.75rem;">
-            <span style="flex: 1; border-bottom: 1px solid var(--civic-border);"></span>
-            <span style="padding: 0 0.5rem; text-transform: uppercase; letter-spacing: 0.05em;">or register with email</span>
-            <span style="flex: 1; border-bottom: 1px solid var(--civic-border);"></span>
+          <div class="auth-divider">
+            <span>or register with email</span>
           </div>
 
           <div class="form-group">
@@ -465,12 +461,12 @@
       </div>
 
       <!-- Emergency Alert Banner -->
-      <div style="background: var(--civic-signal-crimson-soft); border-left: 4px solid var(--civic-signal-crimson); padding: 1rem 1.25rem; border-radius: var(--radius-xs); margin-bottom: 1.75rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;">
+      <div style="background: var(--civic-signal-crimson-soft); border: 1px solid rgba(239, 68, 68, 0.25); border-left: 4px solid var(--civic-signal-crimson); padding: 1rem 1.25rem; border-radius: var(--radius-md); margin-bottom: 1.5rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;">
         <div>
-          <div style="font-weight: 800; color: var(--civic-signal-crimson); font-size: 1rem;">
+          <div style="font-weight: 700; color: var(--civic-signal-crimson); font-size: 0.98rem;">
             🚨 Urgent Hazardous Waste Spill or Blockage?
           </div>
-          <div style="font-size: 0.85rem; color: #556960;">Emergency dispatches bypass standard queues for instant crew response (+25 Credits).</div>
+          <div style="font-size: 0.85rem; color: var(--civic-text-muted); margin-top: 0.15rem;">Emergency dispatches bypass standard queues for instant crew response (+25 Credits).</div>
         </div>
         <button class="btn btn-emergency btn-sm" onclick="triggerEmergencyModal()">Submit Emergency Hazard</button>
       </div>
@@ -654,7 +650,7 @@
         </div>
       </div>
 
-      <div style="display: grid; grid-template-columns: 440px 1fr; gap: 1.75rem; align-items: start;">
+      <div class="dashboard-split-grid">
         <!-- Left Column: Report Form & Segregation Guide -->
         <div style="display: flex; flex-direction: column; gap: 1.5rem;">
 
@@ -1001,7 +997,7 @@
         </div>
       </div>
 
-      <div style="display: grid; grid-template-columns: 440px 1fr; gap: 1.75rem; align-items: start;">
+      <div class="dashboard-split-grid">
         
         <!-- Left Side: Bulk Request Form + Recurring Schedule + Self-Audit -->
         <div style="display: flex; flex-direction: column; gap: 1.5rem;">
@@ -1160,7 +1156,7 @@
         </div>
       </div>
 
-      <div style="display: grid; grid-template-columns: 440px 1fr; gap: 1.75rem; align-items: start;">
+      <div class="dashboard-split-grid">
         
         <!-- Left Side: Stream Registration Form & Staff Training -->
         <div style="display: flex; flex-direction: column; gap: 1.5rem;">
@@ -2125,7 +2121,7 @@
             <button type="button" class="btn btn-outline btn-sm" onclick="renderAdminAnalyticsCharts()">🔄 Refresh Charts</button>
           </div>
 
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 1.25rem;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 1.25rem;">
             <!-- Chart 1: Reports Over Time (Line Chart) -->
             <div style="background: var(--civic-surface-muted); padding: 1rem; border-radius: var(--radius-xs); border: 1px solid var(--civic-border);">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
@@ -2198,6 +2194,20 @@
     </section>
 
   </main>
+
+  <footer class="app-footer no-print">
+    <div class="container app-footer-inner">
+      <div>
+        <strong style="color: var(--civic-forest-ink);">EcoClear Municipal Waste Network</strong> &middot; SBM 2.0 &amp; SWM Rules 2026 Compliant
+      </div>
+      <div class="app-footer-links">
+        <a href="transparency.html">Public Transparency</a>
+        <button type="button" onclick="EcoClear3D.openCityTwin()">3D Digital Twin</button>
+        <button type="button" onclick="openAboutProjectModal()">About Project</button>
+        <button type="button" onclick="openKeyboardShortcutsModal()">Shortcuts (?)</button>
+      </div>
+    </div>
+  </footer>
 
   <!-- ==========================================
        MODAL DIALOGS
@@ -2466,15 +2476,15 @@
       <!-- Section 1: Project Summary -->
       <div style="margin-bottom: 1.5rem;">
         <h3 style="font-size: 1.1rem; color: var(--civic-forest-ink); margin-bottom: 0.4rem;">1. Project Overview & Architecture</h3>
-        <p style="font-size: 0.88rem; line-height: 1.6; color: #334155; margin: 0;">
+        <p style="font-size: 0.88rem; line-height: 1.6; color: var(--civic-text-muted); margin: 0;">
           This platform is a <strong>software-only, multi-role municipal civic utility</strong> designed to eliminate the prohibitive capital costs and maintenance failure rates of hardware IoT sensors. By combining geo-referenced crowdsourcing, verified source segregation, institution self-audits, route optimization, and statutory biomedical ledger tracking, it equips Urban Local Bodies (ULBs) with end-to-end accountability from citizen generator to processing facility.
         </p>
       </div>
 
       <!-- Section 2: Root-Cause Summary with Visual Icons -->
-      <div style="margin-bottom: 1.5rem; background: var(--civic-surface-muted); padding: 1.15rem; border-radius: var(--radius-xs); border-left: 4px solid var(--civic-signal-crimson);">
+      <div style="margin-bottom: 1.5rem; background: var(--civic-surface-muted); padding: 1.15rem; border-radius: var(--radius-sm); border: 1px solid var(--civic-border); border-left: 4px solid var(--civic-signal-crimson);">
         <h3 style="font-size: 1.05rem; color: var(--civic-signal-crimson); margin-bottom: 0.5rem;">2. Root-Cause Breakdown</h3>
-        <ul style="font-size: 0.85rem; line-height: 1.6; color: #334155; margin: 0; padding-left: 0.5rem; list-style: none; display: flex; flex-direction: column; gap: 0.5rem;">
+        <ul style="font-size: 0.85rem; line-height: 1.6; color: var(--civic-text-muted); margin: 0; padding-left: 0.5rem; list-style: none; display: flex; flex-direction: column; gap: 0.5rem;">
           <li style="display: flex; align-items: flex-start; gap: 0.5rem;">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--civic-signal-crimson)" stroke-width="2" style="flex-shrink: 0; margin-top: 2px;"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
             <div><strong>Low Source Segregation:</strong> Mixed municipal solid waste contaminates recyclables and prevents biological composting and biomethanation.</div>
@@ -3270,7 +3280,7 @@
             <div id="tbHours" style="color: #0284c7; font-weight: 600;">⏰ Open Today: 07:00 AM - 07:00 PM &bull; Accepts: Plastics, Paper, Metals, E-Waste</div>
           </div>
 
-          <div style="margin-top: 0.75rem; padding: 0.75rem; border-radius: var(--radius-xs); background: #eff6ff; border: 1px solid #bfdbfe; font-size: 0.78rem; color: #1e40af;">
+          <div class="trash-bank-tip-box" style="margin-top: 0.75rem; padding: 0.75rem; border-radius: var(--radius-xs); background: #eff6ff; border: 1px solid #bfdbfe; font-size: 0.78rem; color: #1e40af;">
             💡 <strong>Officer Intake Process:</strong> Present the QR code on the right to the weighing kiosk officer. The intake scale verifies the net weight and authorizes an instant EcoWallet credit.
           </div>
         </div>
@@ -3353,7 +3363,7 @@
       </div>
 
       <!-- EcoPoints Redemption Discount Slider -->
-      <div style="background: #f0fdf4; border: 1px solid #86efac; border-radius: var(--radius-xs); padding: 0.85rem 1rem; margin-bottom: 1rem;">
+      <div class="cart-points-discount-box" style="background: #f0fdf4; border: 1px solid #86efac; border-radius: var(--radius-xs); padding: 0.85rem 1rem; margin-bottom: 1rem;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
           <span style="font-size: 0.78rem; font-weight: 800; text-transform: uppercase; color: #047857;">Apply EcoCredits Discount</span>
           <span id="cartPointsBalanceNotice" style="font-size: 0.75rem; color: #065f46;">Wallet Balance: <strong id="cartWalletBalanceVal">85</strong> pts</span>
